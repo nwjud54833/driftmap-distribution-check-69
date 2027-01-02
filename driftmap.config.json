@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "failOn": "breaking",
+  "sources": [
+    {
+      "id": "api-1",
+      "provider": "api",
+      "file": "contracts/openapi.yaml"
+    }
+  ]
+}

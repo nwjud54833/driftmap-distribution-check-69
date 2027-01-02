@@ -1,0 +1,43 @@
+name: DriftMap capture
+on: pull_request
+permissions: { contents: read }
+jobs:
+  compatibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          path: trusted
+          ref: ${{ github.event.pull_request.base.sha }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          path: candidate
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with: { node-version: 22, package-manager-cache: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: nwjud54833/drift-map
+          ref: 537cc570f870668211a43a81478674ca12013bc4
+          persist-credentials: false
+          path: source
+      - working-directory: source
+        run: |
+          npm ci --ignore-scripts --prefix packages/driftmap
+          (cd packages/driftmap && npm pack --pack-destination ../..)
+          mkdir ../trusted/tools
+          mv driftmap-cli-0.2.0-rc.2.tgz ../trusted/tools/driftmap-cli.tgz
+          python scripts/canonical-download.py ../trusted/tools/driftmap-cli.tgz
+          echo "c4cbe46d529caecb845f93b07eee6d9efc1c840d725c8de9d647b610c6644cf5  tools/driftmap-cli.tgz" > ../trusted/tools/driftmap-cli.sha256
+      - working-directory: trusted
+        run: |
+          sha256sum --check --strict tools/driftmap-cli.sha256
+          tar -xzf tools/driftmap-cli.tgz package/package.json package/dist/cli.js
+          status=0
+          node package/dist/cli.js check --candidate-root ../candidate > "$RUNNER_TEMP/driftmap.json" || status=$?
+          if [ "$status" -lt 2 ]; then node package/dist/cli.js report --format markdown >> "$GITHUB_STEP_SUMMARY"; fi
+          cat "$GITHUB_STEP_SUMMARY"
+          exit "$status"
