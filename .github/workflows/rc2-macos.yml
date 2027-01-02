@@ -1,0 +1,83 @@
+name: RC2 macOS validation
+on: pull_request
+permissions: {contents: read}
+jobs:
+  connectors:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel]
+        node: [22]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          repository: nwjud54833/drift-map
+          ref: 537cc570f870668211a43a81478674ca12013bc4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --prefix packages/driftmap
+      - run: npm test --prefix packages/driftmap
+      - run: npm ci --prefix frontend --ignore-scripts --no-audit --no-fund
+      - run: npm test --prefix packages/sdk
+      - name: Verify SDK archive and clean installation
+        shell: bash
+        working-directory: packages/sdk
+        run: |
+          npm pack --ignore-scripts
+          python ../../scripts/canonical-download.py driftmap-sdk-local-0.2.0-rc.2.tgz
+          echo "2925a700b32b64ffe60666261016dfdf6452fc1e5363b63656111ce2333c171d  driftmap-sdk-local-0.2.0-rc.2.tgz" | sha256sum -c -
+          npm install --offline --prefix clean --ignore-scripts --no-audit --no-fund ./driftmap-sdk-local-0.2.0-rc.2.tgz
+          node -e "if(typeof require('./clean/node_modules/driftmap-sdk-local').snapshotReport!=='function')process.exit(1)"
+      - name: Verify candidate archive and generated workflow
+        working-directory: packages/driftmap
+        shell: bash
+        run: |
+          npm pack --ignore-scripts
+          python ../../scripts/canonical-download.py driftmap-cli-0.2.0-rc.2.tgz
+          echo "c4cbe46d529caecb845f93b07eee6d9efc1c840d725c8de9d647b610c6644cf5  driftmap-cli-0.2.0-rc.2.tgz" | sha256sum -c -
+          npm install --offline --prefix clean --ignore-scripts --no-audit --no-fund ./driftmap-cli-0.2.0-rc.2.tgz
+          node clean/node_modules/driftmap-cli/dist/cli.js connectors setup postgres public database > setup.json
+          node -e "const plan=require('./setup.json');const yaml=require('js-yaml').load(plan.workflow);if(yaml.permissions.contents!=='read'||plan.snapshots.length!==2)process.exit(1)"
+  offline-tools:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel]
+        node: [22]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: packages/mcp
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          repository: nwjud54833/drift-map
+          ref: 537cc570f870668211a43a81478674ca12013bc4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm audit --audit-level=moderate
+      - run: npm pack
+      - name: Require exact reviewed bytes on every runner
+        shell: bash
+        run: |
+          python ../../scripts/canonical-download.py driftmap-mcp-0.2.0-rc.2.tgz
+          echo "25e7615cd2e56a14afc58814484a4b5c8d9a5e99e0f40235d2beb79dac1e62fc  driftmap-mcp-0.2.0-rc.2.tgz" | sha256sum -c -
+          echo "b20bb8f6e8d876251949aae31003b81cd954cb07efc94b2c066bb03a63e190ba  ../../frontend/public/downloads/driftmap-mcp-0.1.0.tgz" | sha256sum -c -
+      - name: Install packed archive and check a real STDIO session
+        shell: bash
+        run: |
+          mkdir clean
+          npm install --prefix clean --ignore-scripts ./driftmap-mcp-0.2.0-rc.2.tgz
+          node test/offline.test.mjs clean/node_modules/driftmap-mcp/dist/server.js
