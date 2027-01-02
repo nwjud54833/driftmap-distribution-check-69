@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info: {title: Checkout, version: '1.0'}
 paths:
-  /invoices:
+  /orders:
     get:
       responses:
         '200':
